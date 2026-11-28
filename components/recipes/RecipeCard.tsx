@@ -7,6 +7,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import type { StructuredRecipe } from "@/lib/recipes/schema";
+import { groupByRecipeSection } from "@/lib/recipes/format-text";
 import { THEMEALDB_URL } from "@/lib/recipes/mealdb";
 import RecipeStepsCollapsible from "./RecipeStepsCollapsible";
 import RecipeNotesCollapsible from "./RecipeNotesCollapsible";
@@ -19,7 +20,7 @@ interface RecipeCardProps {
   canSaveToRecipes?: boolean;
 }
 
-function SectionHeader({
+function CardBlockHeader({
   id,
   title,
   countLabel,
@@ -133,29 +134,43 @@ export default function RecipeCard({
       <div className="flex flex-col gap-6 p-4 sm:p-5">
         {/* Ingredients Grid */}
         <section aria-labelledby={`recipe-ingredients-${title}`}>
-          <SectionHeader
+          <CardBlockHeader
             id={`recipe-ingredients-${title}`}
             title="Ingredients"
             countLabel={`${ingredients.length} items`}
           />
 
-          <ul className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-            {ingredients.map((ing, i) => (
-              <li
-                key={`${ing.item}-${i}`}
-                className="flex items-start justify-between gap-2.5 rounded-xl border border-border/80 bg-background px-3.5 py-2.5 text-[15px] sm:text-base text-text"
+          <div className="space-y-6">
+            {groupByRecipeSection(ingredients).map((group, groupIndex) => (
+              <div
+                key={`${group.section ?? "general"}-${groupIndex}`}
+                className="space-y-2.5"
               >
-                <span className="min-w-0 flex-1 leading-relaxed break-words">
-                  <FormattedRecipeIngredient text={ing.item} />
-                </span>
-                {ing.amount && (
-                  <span className="mt-0.5 max-w-[45%] shrink-0 rounded-md border border-border bg-surface px-2 py-0.5 text-right text-xs font-semibold leading-snug break-words text-accent-strong">
-                    {ing.amount}
-                  </span>
+                {group.section && (
+                  <h5 className="border-b border-border/60 pb-1.5 pt-1 text-xs sm:text-sm font-semibold uppercase tracking-wide text-accent-strong break-words">
+                    {group.section}
+                  </h5>
                 )}
-              </li>
+                <ul className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                  {group.items.map(({ item: ing, globalIndex }) => (
+                    <li
+                      key={`${ing.item}-${globalIndex}`}
+                      className="flex items-start justify-between gap-2.5 rounded-xl border border-border/80 bg-background px-3.5 py-2.5 text-[15px] sm:text-base text-text"
+                    >
+                      <span className="min-w-0 flex-1 leading-relaxed break-words">
+                        <FormattedRecipeIngredient text={ing.item} />
+                      </span>
+                      {ing.amount && (
+                        <span className="mt-0.5 max-w-[45%] shrink-0 rounded-md border border-border bg-surface px-2 py-0.5 text-right text-xs font-semibold leading-snug break-words text-accent-strong">
+                          {ing.amount}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ))}
-          </ul>
+          </div>
         </section>
 
         {/* Recipe Notes */}
@@ -164,7 +179,7 @@ export default function RecipeCard({
             aria-labelledby={`recipe-notes-${title}`}
             className="border-t border-border/70 pt-5"
           >
-            <SectionHeader
+            <CardBlockHeader
               id={`recipe-notes-${title}`}
               title="Recipe notes"
               countLabel={`${notes.length} ${notes.length === 1 ? "note" : "notes"}`}
@@ -179,7 +194,7 @@ export default function RecipeCard({
           aria-labelledby={`recipe-steps-${title}`}
           className="border-t border-border/70 pt-5"
         >
-          <SectionHeader
+          <CardBlockHeader
             id={`recipe-steps-${title}`}
             title="Instructions"
             countLabel={`${steps.length} steps`}

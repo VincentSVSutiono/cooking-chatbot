@@ -1,5 +1,6 @@
 import { lookup as dnsLookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { cleanRecipeParentheses } from "./format-text";
 
 export type DnsLookupFn = (
   hostname: string,
@@ -188,12 +189,17 @@ export function extractUrlRecipe(
           ? recipeNode.ingredients
           : [];
 
-      const ingredients = rawIngredients
+      const flatIngredients = rawIngredients
         .filter(
           (item): item is string =>
             typeof item === "string" && item.trim().length > 0,
         )
-        .map((item) => decodeHtmlEntities(item.trim()));
+        .map((item) => cleanRecipeParentheses(decodeHtmlEntities(item.trim())));
+
+      const ingredients = mergeSectionedIngredientsFromHtml(
+        html,
+        flatIngredients,
+      );
 
       const instructions = extractInstructionsText(
         recipeNode.recipeInstructions,
@@ -402,6 +408,12 @@ function findRecipeNodeInJsonLd(data: unknown): Record<string, unknown> | null {
   return null;
 }
 
+const GENERIC_SECTION_HEADING_PATTERN =
+  /^(?:instructions?|directions?|steps?|method)\s*:?$/i;
+
+const GENERIC_INGREDIENTS_HEADING_PATTERN =
+  /^(?:ingredients?|what you(?:'|')?ll need|what you need|for the recipe)\s*:?$/i;
+
 function extractInstructionsText(raw: unknown): string {
   if (!raw) return "";
   if (typeof raw === "string") return decodeHtmlEntities(raw.trim());
@@ -421,12 +433,191 @@ function extractInstructionsText(raw: unknown): string {
     if (typeof obj.name === "string" && !obj.itemListElement) {
       return decodeHtmlEntities(obj.name.trim());
     }
-    if (Array.isArray(obj.itemListElement)) {
-      return extractInstructionsText(obj.itemListElement);
+    if (obj.itemListElement !== undefined && obj.itemListElement !== null) {
+      const innerSteps = extractInstructionsText(obj.itemListElement);
+      if (!innerSteps) return "";
+      const sectionName =
+        typeof obj.name === "string"
+          ? decodeHtmlEntities(obj.name.trim())
+          : "";
+      if (
+        sectionName &&
+        !GENERIC_SECTION_HEADING_PATTERN.test(sectionName) &&
+        sectionName.toLowerCase() !== innerSteps.toLowerCase()
+      ) {
+        return `[Section: ${sectionName}]\n${innerSteps}`;
+      }
+      return innerSteps;
     }
   }
 
   return "";
+}
+
+interface HtmlIngredientGroup {
+  section: string | null;
+  items: string[];
+}
+
+function cleanHtmlListItemText(rawHtml: string): string {
+  return cleanRecipeParentheses(
+    decodeHtmlEntities(
+      rawHtml
+        .replace(/<[^>]+>/g, " ")
+        .replace(/[\u25A1\u25A2\u2610]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim(),
+    ),
+  );
+}
+
+function extractListItemsFromHtml(ulHtml: string): string[] {
+  const items: string[] = [];
+  const liRegex = /<li\b[^>]*>([\s\S]*?)<\/li>/gi;
+  let liMatch: RegExpExecArray | null;
+  while ((liMatch = liRegex.exec(ulHtml)) !== null) {
+    const text = cleanHtmlListItemText(liMatch[1]);
+    if (text) items.push(text);
+  }
+  return items;
+}
+
+function cleanSectionHeading(rawHeadingHtml: string): string | null {
+  const text = cleanHtmlListItemText(rawHeadingHtml).replace(/:+$/, "").trim();
+  if (!text || GENERIC_INGREDIENTS_HEADING_PATTERN.test(text)) {
+    return null;
+  }
+  return text;
+}
+
+function extractSectionedIngredientsFromHtml(
+  html: string,
+): HtmlIngredientGroup[] | null {
+  const cleanHtml = stripNonContentBlocks(html);
+
+  // Strategy 1: WP Recipe Maker ingredient groups
+  const wprmGroups: HtmlIngredientGroup[] = [];
+  const wprmGroupRegex =
+    /<(div|section)\b[^>]*class=["'][^"']*wprm-recipe-ingredient-group[^"']*["'][^>]*>/gi;
+  let wprmMatch: RegExpExecArray | null;
+  while ((wprmMatch = wprmGroupRegex.exec(cleanHtml)) !== null) {
+    const startIndex = wprmMatch.index + wprmMatch[0].length;
+    const innerHtml = extractBalancedInnerHtml(
+      cleanHtml,
+      wprmMatch[1],
+      startIndex,
+    );
+    const headingMatch =
+      /<h[2-6]\b[^>]*>([\s\S]*?)<\/h[2-6]>|<[^>]*class=["'][^"']*wprm-recipe-group-name[^"']*["'][^>]*>([\s\S]*?)<\/[a-z0-9]+>/i.exec(
+        innerHtml,
+      );
+    const rawHeading = headingMatch?.[1] ?? headingMatch?.[2] ?? "";
+    const section = rawHeading ? cleanSectionHeading(rawHeading) : null;
+    const items = extractListItemsFromHtml(innerHtml);
+    if (items.length > 0) {
+      wprmGroups.push({ section, items });
+    }
+  }
+
+  if (wprmGroups.some((g) => g.section !== null)) {
+    return wprmGroups;
+  }
+
+  // Strategy 2: Common plugin or generic ingredient containers with subheadings + <ul>
+  const containerRegex =
+    /<(div|section)\b[^>]*(?:class|id)=["'][^"']*(?:tasty-recipes-ingredients|mv-create-ingredients|wprm-recipe-ingredients-container|recipe[-_]ingredients|ingredients[-_](?:container|body|section|list))[^"']*["'][^>]*>/gi;
+  let containerMatch: RegExpExecArray | null;
+  while ((containerMatch = containerRegex.exec(cleanHtml)) !== null) {
+    const startIndex = containerMatch.index + containerMatch[0].length;
+    const innerHtml = extractBalancedInnerHtml(
+      cleanHtml,
+      containerMatch[1],
+      startIndex,
+    );
+
+    const tokenRegex =
+      /<h([2-6])\b[^>]*>([\s\S]*?)<\/h\1>|<p\b[^>]*>\s*<strong\b[^>]*>([\s\S]*?)<\/strong>\s*<\/p>|<ul\b[^>]*>([\s\S]*?)<\/ul>/gi;
+    const groups: HtmlIngredientGroup[] = [];
+    let currentSection: string | null = null;
+    let tokenMatch: RegExpExecArray | null;
+
+    while ((tokenMatch = tokenRegex.exec(innerHtml)) !== null) {
+      if (tokenMatch[2] !== undefined || tokenMatch[3] !== undefined) {
+        currentSection = cleanSectionHeading(
+          tokenMatch[2] ?? tokenMatch[3] ?? "",
+        );
+      } else if (tokenMatch[4] !== undefined) {
+        const items = extractListItemsFromHtml(tokenMatch[4]);
+        if (items.length > 0) {
+          groups.push({ section: currentSection, items });
+        }
+      }
+    }
+
+    if (groups.some((g) => g.section !== null)) {
+      return groups;
+    }
+  }
+
+  return null;
+}
+
+function mergeSectionedIngredientsFromHtml(
+  html: string,
+  jsonLdIngredients: string[],
+): string[] {
+  if (jsonLdIngredients.length === 0) return jsonLdIngredients;
+
+  const groups = extractSectionedIngredientsFromHtml(html);
+  if (!groups) return jsonLdIngredients;
+
+  const flatHtmlItems = groups.flatMap((group) =>
+    group.items.map((item) => ({ section: group.section, item })),
+  );
+
+  if (flatHtmlItems.length === 0) return jsonLdIngredients;
+
+  if (flatHtmlItems.length === jsonLdIngredients.length) {
+    return jsonLdIngredients.map((ingredient, index) => {
+      const section = flatHtmlItems[index]?.section;
+      return section ? `[Section: ${section}] ${ingredient}` : ingredient;
+    });
+  }
+
+  // Fallback when HTML and JSON-LD ingredient counts differ slightly
+  const normalizeForMatch = (value: string) =>
+    value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+  let htmlCursor = 0;
+  let matchedSections = 0;
+  const merged = jsonLdIngredients.map((ingredient) => {
+    const normalizedIng = normalizeForMatch(ingredient);
+    for (let i = htmlCursor; i < flatHtmlItems.length; i++) {
+      const normalizedHtml = normalizeForMatch(flatHtmlItems[i].item);
+      if (
+        normalizedHtml === normalizedIng ||
+        normalizedHtml.includes(normalizedIng) ||
+        normalizedIng.includes(normalizedHtml)
+      ) {
+        htmlCursor = i + 1;
+        const section = flatHtmlItems[i].section;
+        if (section) {
+          matchedSections++;
+          return `[Section: ${section}] ${ingredient}`;
+        }
+        return ingredient;
+      }
+    }
+    return ingredient;
+  });
+
+  if (matchedSections > 0) {
+    return merged;
+  }
+
+  return flatHtmlItems.map(({ section, item }) =>
+    section ? `[Section: ${section}] ${item}` : item,
+  );
 }
 
 function extractImageUrl(raw: unknown, pageUrl: string): string | null {

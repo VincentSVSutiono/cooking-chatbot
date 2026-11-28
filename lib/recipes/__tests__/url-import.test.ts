@@ -555,3 +555,146 @@ describe("extractUrlRecipe YouTube video extraction", () => {
     ).toBeNull();
   });
 });
+
+describe("extractUrlRecipe multi-part sections", () => {
+  it("preserves Schema.org HowToSection names in instructions while skipping generic wrappers", () => {
+    const html = `
+      <html>
+        <head>
+          <script type="application/ld+json">
+            {
+              "@context": "https://schema.org",
+              "@type": "Recipe",
+              "name": "Crispy Fish Tacos",
+              "recipeIngredient": ["1 lb white fish", "1/2 cup sour cream"],
+              "recipeInstructions": [
+                {
+                  "@type": "HowToSection",
+                  "name": "For the Crema",
+                  "itemListElement": [
+                    { "@type": "HowToStep", "text": "Whisk sour cream with lime juice." }
+                  ]
+                },
+                {
+                  "@type": "HowToSection",
+                  "name": "Assembly",
+                  "itemListElement": [
+                    { "@type": "HowToStep", "text": "Warm tortillas and top with fish and crema." }
+                  ]
+                }
+              ]
+            }
+          </script>
+        </head>
+        <body></body>
+      </html>
+    `;
+
+    const result = extractUrlRecipe(html, "https://tacos.example.com/fish-tacos");
+    expect(result.mode).toBe("json-ld");
+    if (result.mode === "json-ld") {
+      expect(result.instructions).toContain("[Section: For the Crema]");
+      expect(result.instructions).toContain("Whisk sour cream with lime juice.");
+      expect(result.instructions).toContain("[Section: Assembly]");
+      expect(result.instructions).toContain(
+        "Warm tortillas and top with fish and crema.",
+      );
+    }
+  });
+
+  it("extracts HTML ingredient group headings alongside JSON-LD recipeIngredient", () => {
+    const html = `
+      <html>
+        <head>
+          <script type="application/ld+json">
+            {
+              "@context": "https://schema.org",
+              "@type": "Recipe",
+              "name": "Glazed Salmon Bowls",
+              "recipeIngredient": [
+                "2 salmon fillets",
+                "1 tbsp olive oil",
+                "2 tbsp soy sauce",
+                "1 tbsp honey"
+              ],
+              "recipeInstructions": "Sear salmon and drizzle with glaze."
+            }
+          </script>
+        </head>
+        <body>
+          <div class="wprm-recipe-ingredients-container">
+            <h3 class="wprm-recipe-header">Ingredients</h3>
+            <div class="wprm-recipe-ingredient-group">
+              <h4 class="wprm-recipe-group-name">Salmon</h4>
+              <ul class="wprm-recipe-ingredients">
+                <li class="wprm-recipe-ingredient">2 salmon fillets</li>
+                <li class="wprm-recipe-ingredient">1 tbsp olive oil</li>
+              </ul>
+            </div>
+            <div class="wprm-recipe-ingredient-group">
+              <h4 class="wprm-recipe-group-name">Glaze</h4>
+              <ul class="wprm-recipe-ingredients">
+                <li class="wprm-recipe-ingredient">2 tbsp soy sauce</li>
+                <li class="wprm-recipe-ingredient">1 tbsp honey</li>
+              </ul>
+            </div>
+          </div>
+        </body>
+      </html>
+    `;
+
+    const result = extractUrlRecipe(html, "https://bowls.example.com/salmon");
+    expect(result.mode).toBe("json-ld");
+    if (result.mode === "json-ld") {
+      expect(result.ingredients).toEqual([
+        "[Section: Salmon] 2 salmon fillets",
+        "[Section: Salmon] 1 tbsp olive oil",
+        "[Section: Glaze] 2 tbsp soy sauce",
+        "[Section: Glaze] 1 tbsp honey",
+      ]);
+    }
+  });
+
+  it("keeps single-part JSON-LD recipes flat with no section markers", () => {
+    const html = `
+      <html>
+        <head>
+          <script type="application/ld+json">
+            {
+              "@context": "https://schema.org",
+              "@type": "Recipe",
+              "name": "Classic Omelette",
+              "recipeIngredient": ["3 eggs", "1 tbsp butter"],
+              "recipeInstructions": [
+                {
+                  "@type": "HowToSection",
+                  "name": "Instructions",
+                  "itemListElement": [
+                    { "@type": "HowToStep", "text": "Beat eggs with a pinch of salt." },
+                    { "@type": "HowToStep", "text": "Cook gently in butter until just set." }
+                  ]
+                }
+              ]
+            }
+          </script>
+        </head>
+        <body>
+          <div class="tasty-recipes-ingredients">
+            <h3>Ingredients</h3>
+            <ul>
+              <li>3 eggs</li>
+              <li>1 tbsp butter</li>
+            </ul>
+          </div>
+        </body>
+      </html>
+    `;
+
+    const result = extractUrlRecipe(html, "https://eggs.example.com/omelette");
+    expect(result.mode).toBe("json-ld");
+    if (result.mode === "json-ld") {
+      expect(result.ingredients).toEqual(["3 eggs", "1 tbsp butter"]);
+      expect(result.instructions).not.toContain("[Section:");
+    }
+  });
+});

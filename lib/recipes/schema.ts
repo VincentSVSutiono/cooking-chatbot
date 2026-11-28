@@ -5,9 +5,17 @@ const NonEmptyString = z.string().trim().min(1);
 export const RecipeIngredientSchema = z.object({
   item: NonEmptyString,
   amount: z.string().trim(),
+  section: NonEmptyString.optional(),
 });
 
 export type RecipeIngredient = z.infer<typeof RecipeIngredientSchema>;
+
+export const RecipeStepSchema = z.object({
+  text: NonEmptyString,
+  section: NonEmptyString.optional(),
+});
+
+export type RecipeStep = z.infer<typeof RecipeStepSchema>;
 
 export const RecipeTimesSchema = z.object({
   prep: NonEmptyString.nullable(),
@@ -29,7 +37,7 @@ export const RecipeSchema = z.object({
   id: NonEmptyString,
   title: NonEmptyString,
   ingredients: z.array(RecipeIngredientSchema).min(1),
-  steps: z.array(NonEmptyString).min(1),
+  steps: z.array(RecipeStepSchema).min(1),
   times: RecipeTimesSchema,
   safetyNote: NonEmptyString.nullable(),
   notes: z.array(NonEmptyString).optional(),

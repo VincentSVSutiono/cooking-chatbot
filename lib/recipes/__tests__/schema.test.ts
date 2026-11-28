@@ -15,9 +15,15 @@ function createValidRecipe(
       { item: "Black Pepper", amount: "" },
     ],
     steps: [
-      "Bring a large pot of salted water to a rolling boil (big bubbles rising constantly).",
-      "Cut the guanciale into small strips and crisp them gently in a dry skillet over medium-low heat.",
-      "Whisk the egg yolks and finely grated Pecorino together in a bowl until thick.",
+      {
+        text: "Bring a large pot of salted water to a rolling boil (big bubbles rising constantly).",
+      },
+      {
+        text: "Cut the guanciale into small strips and crisp them gently in a dry skillet over medium-low heat.",
+      },
+      {
+        text: "Whisk the egg yolks and finely grated Pecorino together in a bowl until thick.",
+      },
     ],
     times: {
       prep: "10 minutes",
@@ -154,5 +160,49 @@ describe("validateRecipe", () => {
       notes: ["Valid note", "   "],
     });
     expect(validateRecipe(emptyNote).success).toBe(false);
+  });
+
+  it("accepts multi-part recipes with trimmed section headings on ingredients and steps", () => {
+    const multiPart = createValidRecipe({
+      ingredients: [
+        { item: "All-purpose flour", amount: "2 cups", section: "  For the Dough  " },
+        { item: "Crushed tomatoes", amount: "1 can", section: "For the Sauce" },
+      ],
+      steps: [
+        { text: "Knead the dough for 8 minutes.", section: "  For the Dough  " },
+        { text: "Simmer the tomatoes for 15 minutes.", section: "For the Sauce" },
+        { text: "Top dough with sauce and bake." },
+      ],
+    });
+
+    const result = validateRecipe(multiPart);
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.ingredients[0].section).toBe("For the Dough");
+      expect(result.data.steps[0]).toEqual({
+        text: "Knead the dough for 8 minutes.",
+        section: "For the Dough",
+      });
+      expect(result.data.steps[2]).toEqual({
+        text: "Top dough with sauce and bake.",
+      });
+    }
+  });
+
+  it("rejects empty or whitespace-only section headings or step text", () => {
+    const blankIngSection = createValidRecipe({
+      ingredients: [{ item: "Salt", amount: "1 tsp", section: "   " }],
+    });
+    const blankStepSection = createValidRecipe({
+      steps: [{ text: "Boil water.", section: "   " }],
+    });
+    const blankStepText = createValidRecipe({
+      steps: [{ text: "   ", section: "For the Sauce" }],
+    });
+
+    expect(validateRecipe(blankIngSection).success).toBe(false);
+    expect(validateRecipe(blankStepSection).success).toBe(false);
+    expect(validateRecipe(blankStepText).success).toBe(false);
   });
 });

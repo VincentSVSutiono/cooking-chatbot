@@ -11,6 +11,7 @@ import {
 import {
   validateRecipe,
   type RecipeIngredient,
+  type RecipeStep,
   type StructuredRecipe,
 } from "@/lib/recipes/schema";
 import {
@@ -66,11 +67,35 @@ function normalizeIngredients(raw: unknown): RecipeIngredient[] {
       "amount" in entry && typeof entry.amount === "string"
         ? entry.amount.trim()
         : "";
+    const section =
+      "section" in entry && typeof entry.section === "string"
+        ? entry.section.trim()
+        : "";
     if (item) {
-      ingredients.push({ item, amount });
+      ingredients.push(section ? { item, amount, section } : { item, amount });
     }
   }
   return ingredients;
+}
+
+function formatStepsAsInstructions(steps: RecipeStep[]): string {
+  const hasSections = steps.some((step) => Boolean(step.section?.trim()));
+  if (!hasSections) {
+    return steps.map((step) => step.text).join("\n\n");
+  }
+
+  const sectionBlocks: string[] = [];
+  let activeSection: string | null = null;
+  for (const step of steps) {
+    const section = step.section?.trim() || null;
+    if (section && section !== activeSection) {
+      sectionBlocks.push(`[Section: ${section}]\n${step.text}`);
+    } else {
+      sectionBlocks.push(step.text);
+    }
+    activeSection = section;
+  }
+  return sectionBlocks.join("\n\n");
 }
 
 function mapRecipeRowToNormalized(row: RecipeRow): NormalizedMealDbRecipe {
@@ -289,7 +314,7 @@ export async function saveWebRecipeToDb(
   const embedDocumentFn = deps?.embedDocumentFn ?? embedRecipeDocument;
 
   const id = buildWebRecipeId(recipe.source.url);
-  const instructions = recipe.steps.join("\n\n");
+  const instructions = formatStepsAsInstructions(recipe.steps);
   const embedding = await embedDocumentFn({
     title: recipe.title,
     category: recipe.source.category,

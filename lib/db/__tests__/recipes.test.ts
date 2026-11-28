@@ -40,7 +40,7 @@ const SAMPLE_STRUCTURED_RECIPE: StructuredRecipe = {
   id: "52772",
   title: "Teriyaki Chicken Casserole",
   ingredients: [{ item: "chicken thighs", amount: "500g" }],
-  steps: ["Sear chicken in a skillet over medium heat until browned."],
+  steps: [{ text: "Sear chicken in a skillet over medium heat until browned." }],
   times: { prep: "10 minutes", cook: "20 minutes", total: "30 minutes" },
   safetyNote: null,
   source: {
@@ -364,7 +364,7 @@ describe("saveWebRecipeToDb", () => {
       category: webRecipe.source.category,
       area: webRecipe.source.area,
       ingredients: webRecipe.ingredients,
-      instructions: webRecipe.steps.join("\n\n"),
+      instructions: webRecipe.steps.map((s) => s.text).join("\n\n"),
     });
     expect(spies.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -373,6 +373,54 @@ describe("saveWebRecipeToDb", () => {
         source_name: "recipetineats.com",
         embedding: SAMPLE_VECTOR,
         structured_recipe: expect.objectContaining({ id }),
+      }),
+      { onConflict: "id" },
+    );
+  });
+
+  it("preserves section markers in serialized instructions and ingredients for multi-part web recipes", async () => {
+    const embedDocumentFn = vi.fn().mockResolvedValue(SAMPLE_VECTOR);
+    const { client, spies } = makeFakeSupabase({});
+
+    const multiPartRecipe: StructuredRecipe = {
+      ...SAMPLE_STRUCTURED_RECIPE,
+      id: "url-multi",
+      ingredients: [
+        { item: "chicken thighs", amount: "500g", section: "For the Chicken" },
+        { item: "soy sauce", amount: "3 tbsp", section: "For the Glaze" },
+      ],
+      steps: [
+        { text: "Sear chicken until golden.", section: "For the Chicken" },
+        { text: "Simmer soy sauce until thick.", section: "For the Glaze" },
+        { text: "Toss chicken in glaze to serve.", section: "Assembly" },
+      ],
+      source: {
+        ...SAMPLE_STRUCTURED_RECIPE.source,
+        name: "example.com",
+        url: "https://example.com/glazed-chicken",
+        creditText: "Recipe imported from example.com (https://example.com/glazed-chicken)",
+      },
+    };
+
+    await saveWebRecipeToDb(multiPartRecipe, {
+      supabase: client,
+      embedDocumentFn,
+    });
+
+    expect(embedDocumentFn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        instructions:
+          "[Section: For the Chicken]\nSear chicken until golden.\n\n" +
+          "[Section: For the Glaze]\nSimmer soy sauce until thick.\n\n" +
+          "[Section: Assembly]\nToss chicken in glaze to serve.",
+      }),
+    );
+    expect(spies.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ingredients: multiPartRecipe.ingredients,
+        structured_recipe: expect.objectContaining({
+          steps: multiPartRecipe.steps,
+        }),
       }),
       { onConflict: "id" },
     );

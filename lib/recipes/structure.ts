@@ -6,7 +6,8 @@ import { THEMEALDB_CREDIT_TEXT, type NormalizedMealDbRecipe } from "./mealdb";
 import type { ExtractedUrlRecipe } from "./url-import";
 import {
   validateRecipe,
-  RecipeIngredientSchema,
+  type RecipeIngredient,
+  type RecipeStep,
   type StructuredRecipe,
 } from "./schema";
 
@@ -44,14 +45,48 @@ export type ImportUrlRecipeOutput =
 
 const NonEmptyString = z.string().trim().min(1);
 
+function normalizeBreakdownSteps(
+  rawSteps: Array<{ text: string; section: string | null }>,
+): RecipeStep[] {
+  return rawSteps.map((step) =>
+    step.section
+      ? { text: step.text, section: step.section }
+      : { text: step.text },
+  );
+}
+
+function normalizeBreakdownIngredients(
+  rawIngredients: Array<{
+    item: string;
+    amount: string;
+    section: string | null;
+  }>,
+): RecipeIngredient[] {
+  return rawIngredients.map((ing) =>
+    ing.section
+      ? { item: ing.item, amount: ing.amount, section: ing.section }
+      : { item: ing.item, amount: ing.amount },
+  );
+}
+
 export const MealDbRecipeBreakdownSchema = z.object({
   steps: z
-    .array(NonEmptyString)
+    .array(
+      z.object({
+        text: NonEmptyString.describe(
+          "Clear, ordered, beginner-friendly step text without omitting source details. " +
+            "When a cooking term appears (e.g. simmer, sauté, fold, al dente), briefly explain what it looks or sounds like in parentheses. " +
+            "Do NOT invent any ingredients, quantities, cooking times, or temperatures not stated in the source.",
+        ),
+        section: NonEmptyString.nullable().describe(
+          "Sub-recipe section heading ONLY if the source explicitly divides instructions into named parts (e.g. 'For the Dough', 'For the Sauce', 'Assembly', 'To Serve'). " +
+            "MUST be null for normal single-part recipes.",
+        ),
+      }),
+    )
     .min(1)
     .describe(
-      "Break the raw recipe instructions into clear, ordered, beginner-friendly steps without omitting source details. " +
-        "When a cooking term appears (e.g. simmer, sauté, fold, al dente), briefly explain what it looks or sounds like in parentheses. " +
-        "Do NOT invent any ingredients, quantities, cooking times, or temperatures not stated in the raw instructions.",
+      "Break the raw recipe instructions into clear, ordered, beginner-friendly steps without omitting source details.",
     ),
   times: z.object({
     prep: NonEmptyString.nullable().describe(
@@ -75,6 +110,7 @@ export async function structureMealDbRecipe(
 ): Promise<GetRecipeOutput> {
   try {
     const prompt = `Convert the following raw recipe instructions for "${normalizedRecipe.title}" into beginner-friendly steps, times, and safetyNote.
+If the raw instructions explicitly divide the recipe into named sub-parts (e.g. "For the Sauce", "Assembly"), set each step's section to that heading; for normal single-part recipes, set section to null.
 Strictly follow the source text and never invent times, temperatures, or amounts.
 Raw instructions:
 ${normalizedRecipe.instructions}`;
@@ -89,7 +125,7 @@ ${normalizedRecipe.instructions}`;
       id: normalizedRecipe.id,
       title: normalizedRecipe.title,
       ingredients: normalizedRecipe.ingredients,
-      steps: output.steps,
+      steps: normalizeBreakdownSteps(output.steps),
       times: output.times,
       safetyNote: output.safetyNote,
       source: {
@@ -141,16 +177,24 @@ export const UrlRecipeBreakdownSchema = z.object({
     "Recipe title from the source, or null if isRecipe is false.",
   ),
   ingredients: z
-    .array(RecipeIngredientSchema)
+    .array(
+      z.object({
+        item: NonEmptyString,
+        amount: z.string().trim(),
+        section: NonEmptyString.nullable().describe(
+          "Sub-recipe section heading ONLY if the source explicitly groups ingredients under named parts (e.g. 'For the Sauce', 'Topping') or '[Section: ...]' markers. " +
+            "MUST be null for normal single-part recipes.",
+        ),
+      }),
+    )
     .describe(
-      "Each ingredient split into item (e.g. 'all-purpose flour') and stated amount (e.g. '1 1/2 cups', or '' if none stated). Never invent amounts.",
+      "Each ingredient split into item (e.g. 'all-purpose flour'), stated amount (e.g. '1 1/2 cups', or '' if none stated), and optional section. Never invent amounts or section names.",
     ),
   steps: z
-    .array(NonEmptyString)
+    .array(MealDbRecipeBreakdownSchema.shape.steps.element)
     .describe(
-      "Keep all instructions from the source in clear, ordered, beginner-friendly steps, preserving all stated ingredients, actions, times, temperatures, and note references (e.g. '(Note 1b)'). " +
-        "When a cooking term appears (e.g. simmer, sauté, fold, al dente), briefly explain what it looks or sounds like in parentheses. " +
-        "Do NOT invent any ingredients, quantities, cooking times, or temperatures not stated in the source. Empty array if isRecipe is false.",
+      "Keep all instructions from the source in clear, ordered, beginner-friendly steps, preserving all stated ingredients, actions, times, temperatures, section headings (including 'Assembly' / 'To Serve' if present), and note references (e.g. '(Note 1b)'). " +
+        "Empty array if isRecipe is false.",
     ),
   times: MealDbRecipeBreakdownSchema.shape.times,
   safetyNote: MealDbRecipeBreakdownSchema.shape.safetyNote,
@@ -169,6 +213,7 @@ export async function structureUrlRecipe(
   try {
     const sharedRules = [
       "Keep every recipe note or substitution referenced by ingredients/steps (e.g. Note 1, Note 1b) in the notes array without inventing details.",
+      "Preserve '[Section: ...]' markers or explicit sub-recipe part headings (e.g. 'For the Dough', 'For the Sauce', 'Assembly', 'To Serve') in each ingredient/step's section field. Strip '[Section: ...]' from the item/step text itself, and set section to null for single-part recipes.",
       "Strictly follow the source text and never invent ingredients, amounts, cooking times, or temperatures.",
     ].join("\n");
 
@@ -212,8 +257,8 @@ ${extractedRecipe.textSnippet}`;
         extractedRecipe.mode === "json-ld"
           ? extractedRecipe.title
           : output.title,
-      ingredients: output.ingredients,
-      steps: output.steps,
+      ingredients: normalizeBreakdownIngredients(output.ingredients),
+      steps: normalizeBreakdownSteps(output.steps),
       times: {
         prep:
           extractedRecipe.mode === "json-ld"
