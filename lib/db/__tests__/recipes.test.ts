@@ -32,6 +32,7 @@ import {
   searchRecipesInDb,
 } from "@/lib/db/recipes";
 import { THEMEALDB_CREDIT_TEXT } from "@/lib/recipes/mealdb";
+import { POULTRY_THERMOMETER_SAFETY_NOTE } from "@/lib/recipes/safety";
 import type { StructuredRecipe } from "@/lib/recipes/schema";
 
 const SAMPLE_VECTOR = Array.from({ length: 768 }, () => 1 / Math.sqrt(768));
@@ -240,7 +241,7 @@ describe("getRecipeByIdFromDb", () => {
     errorSpy.mockRestore();
   });
 
-  it("returns valid cached structured_recipe immediately without calling LLM or updating DB", async () => {
+  it("applies the poultry safetyNote to a cached raw-poultry structured_recipe without calling LLM or updating DB", async () => {
     const structureFn = vi.fn();
     const { client, spies } = makeFakeSupabase({
       selectResult: {
@@ -254,12 +255,42 @@ describe("getRecipeByIdFromDb", () => {
       structureFn,
     });
 
-    expect(result).toEqual({ status: "success", recipe: SAMPLE_STRUCTURED_RECIPE });
+    expect(result).toEqual({
+      status: "success",
+      recipe: {
+        ...SAMPLE_STRUCTURED_RECIPE,
+        safetyNote: POULTRY_THERMOMETER_SAFETY_NOTE,
+      },
+    });
     expect(structureFn).not.toHaveBeenCalled();
     expect(spies.update).not.toHaveBeenCalled();
   });
 
-  it("structures and caches a recipe on cache miss (structured_recipe is null)", async () => {
+  it("leaves non-poultry cached structured_recipe safetyNote as null", async () => {
+    const pastaRecipe: StructuredRecipe = {
+      ...SAMPLE_STRUCTURED_RECIPE,
+      id: "52982",
+      title: "Spaghetti Alla Carbonara",
+      ingredients: [{ item: "spaghetti", amount: "400g" }],
+      steps: [{ text: "Boil spaghetti in salted water." }],
+      safetyNote: null,
+      source: { ...SAMPLE_STRUCTURED_RECIPE.source, category: "Pasta" },
+    };
+    const { client } = makeFakeSupabase({
+      selectResult: {
+        data: { ...SAMPLE_DB_ROW, id: "52982", structured_recipe: pastaRecipe },
+        error: null,
+      },
+    });
+
+    const result = await getRecipeByIdFromDb("52982", undefined, {
+      supabase: client,
+    });
+
+    expect(result).toEqual({ status: "success", recipe: pastaRecipe });
+  });
+
+  it("structures, applies safety checks, and caches a recipe on cache miss (structured_recipe is null)", async () => {
     const structureFn = vi
       .fn()
       .mockResolvedValue({ status: "success", recipe: SAMPLE_STRUCTURED_RECIPE });
@@ -275,11 +306,16 @@ describe("getRecipeByIdFromDb", () => {
       structureFn,
     });
 
-    expect(result).toEqual({ status: "success", recipe: SAMPLE_STRUCTURED_RECIPE });
+    const expectedCheckedRecipe: StructuredRecipe = {
+      ...SAMPLE_STRUCTURED_RECIPE,
+      safetyNote: POULTRY_THERMOMETER_SAFETY_NOTE,
+    };
+
+    expect(result).toEqual({ status: "success", recipe: expectedCheckedRecipe });
     expect(structureFn).toHaveBeenCalledTimes(1);
     expect(spies.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        structured_recipe: SAMPLE_STRUCTURED_RECIPE,
+        structured_recipe: expectedCheckedRecipe,
       }),
     );
     expect(spies.updateEq).toHaveBeenCalledWith("id", "52772");
@@ -305,7 +341,13 @@ describe("getRecipeByIdFromDb", () => {
       structureFn,
     });
 
-    expect(result).toEqual({ status: "success", recipe: SAMPLE_STRUCTURED_RECIPE });
+    expect(result).toEqual({
+      status: "success",
+      recipe: {
+        ...SAMPLE_STRUCTURED_RECIPE,
+        safetyNote: POULTRY_THERMOMETER_SAFETY_NOTE,
+      },
+    });
     expect(structureFn).toHaveBeenCalledTimes(1);
     expect(spies.update).toHaveBeenCalledTimes(1);
     warnSpy.mockRestore();
@@ -329,7 +371,13 @@ describe("getRecipeByIdFromDb", () => {
       structureFn,
     });
 
-    expect(result).toEqual({ status: "success", recipe: SAMPLE_STRUCTURED_RECIPE });
+    expect(result).toEqual({
+      status: "success",
+      recipe: {
+        ...SAMPLE_STRUCTURED_RECIPE,
+        safetyNote: POULTRY_THERMOMETER_SAFETY_NOTE,
+      },
+    });
     warnSpy.mockRestore();
   });
 });

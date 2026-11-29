@@ -8,6 +8,7 @@ import {
   type NormalizedMealDbRecipe,
   type SearchRecipesOutput,
 } from "@/lib/recipes/mealdb";
+import { applyRecipeSafetyChecks } from "@/lib/recipes/safety";
 import {
   validateRecipe,
   type RecipeIngredient,
@@ -270,7 +271,7 @@ export async function getRecipeByIdFromDb(
     if (cachedValidation.success) {
       return {
         status: "success",
-        recipe: cachedValidation.data,
+        recipe: applyRecipeSafetyChecks(cachedValidation.data),
       };
     }
 
@@ -280,13 +281,16 @@ export async function getRecipeByIdFromDb(
   }
 
   const normalizedRecipe = mapRecipeRowToNormalized(row);
-  const structuredRecipe = await structureFn(normalizedRecipe, modelId);
+  const structuredRecipeOutput = await structureFn(normalizedRecipe, modelId);
 
-  if (structuredRecipe.status === "success") {
+  if (structuredRecipeOutput.status === "success") {
+    const checkedRecipe = applyRecipeSafetyChecks(
+      structuredRecipeOutput.recipe,
+    );
     const { error: cacheError } = await supabase
       .from("recipes")
       .update({
-        structured_recipe: structuredRecipe.recipe,
+        structured_recipe: checkedRecipe,
         updated_at: new Date().toISOString(),
       })
       .eq("id", trimmedId);
@@ -297,9 +301,14 @@ export async function getRecipeByIdFromDb(
         cacheError.message,
       );
     }
+
+    return {
+      status: "success",
+      recipe: checkedRecipe,
+    };
   }
 
-  return structuredRecipe;
+  return structuredRecipeOutput;
 }
 
 /**
@@ -323,10 +332,10 @@ export async function saveWebRecipeToDb(
     instructions,
   });
 
-  const structuredToStore: StructuredRecipe = {
+  const structuredToStore: StructuredRecipe = applyRecipeSafetyChecks({
     ...recipe,
     id,
-  };
+  });
 
   const { error } = await supabase.from("recipes").upsert(
     {

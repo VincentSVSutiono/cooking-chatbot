@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getChatModel } from "@/config/ai";
 import { THEMEALDB_CREDIT_TEXT, type NormalizedMealDbRecipe } from "./mealdb";
 import type { ExtractedUrlRecipe } from "./url-import";
+import { applyRecipeSafetyChecks } from "./safety";
 import {
   validateRecipe,
   type RecipeIngredient,
@@ -151,7 +152,7 @@ ${normalizedRecipe.instructions}`;
 
     return {
       status: "success",
-      recipe: validation.data,
+      recipe: applyRecipeSafetyChecks(validation.data),
     };
   } catch (error) {
     console.error("Failed to structure MealDB recipe:", error);
@@ -302,7 +303,7 @@ ${extractedRecipe.textSnippet}`;
 
     return {
       status: "success",
-      recipe: validation.data,
+      recipe: applyRecipeSafetyChecks(validation.data),
     };
   } catch (error) {
     console.error("Failed to structure URL recipe:", error);

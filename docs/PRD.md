@@ -19,7 +19,7 @@ It is a **personal-only** web app, deployed on Vercel, that works well in a phon
 
 1. **Ground in real recipes.** Retrieve similar real recipes (by similarity, so exact ingredients aren't required) and adapt them.
 2. **Label every change.** Separate "from the source recipe" from "I changed this, double-check."
-3. **Admit uncertainty.** On risky topics the bot says "I'm not sure, check this" instead of guessing.
+3. **Admit uncertainty.** On risky topics the bot says "I'm not sure, please double-check my response" instead of guessing.
 4. **Safety facts come from code.** Safe temperatures and similar facts live in a fixed table, not model memory.
 5. **Structured output, validated by code.** Recipes follow a schema and are checked before display.
 6. **Never invent amounts or temperatures** that the source recipe doesn't state.
@@ -62,7 +62,7 @@ Each step ends with a working app. Load the named skills before the relevant wor
 - **Build:** optional sub-recipe `section` headings (e.g. sauce, topping, dough) for any multi-part recipe across extraction, schema, `<RecipeCard />`, and cook-along (leaving normal single-part recipes unchanged); a fixed safety table in code holds values taken from an official food-safety source (cited in DECISIONS.md); conversational substitution guidance in chat separates source recipe facts from suggested swaps; cook-along mode shows one step at a time with step-focused chat support.
 - **Skills:** `ai-sdk`, `test-driven-development`, `frontend-ui-engineering`.
 - **Read first:** AI SDK: structured output (revisit). An official food-safety source for the safety table. Next.js: client-side state.
-- **Done when:** multi-part recipes from any site display their ingredient and instruction sections clearly on `<RecipeCard />` and in cook-along while normal single-part recipes stay unchanged. Any temperature in an answer comes from the table. A poultry recipe with no doneness check is flagged by a code check. Cook-along walks through every step and survives a page refresh. In testing, the bot says "I'm not sure, check this" on at least one risky question.
+- **Done when:** multi-part recipes from any site display their ingredient and instruction sections clearly on `<RecipeCard />` and in cook-along while normal single-part recipes stay unchanged. Any temperature in an answer comes from the table. A poultry recipe with no doneness check is flagged by a code check. Cook-along walks through every step and survives a page refresh. In testing, the bot says "I'm not sure, please double-check my response" on at least one risky question.
 - **You can explain:** why safety facts live in code. Why multi-part sections live in the structured schema instead of flat strings. Where cook-along state lives and why.
 
 ### [ ] Step 7: Polish and deploy
@@ -74,6 +74,7 @@ Each step ends with a working app. Load the named skills before the relevant wor
 
 ## 7. Changes log
 
+- 2026-11-29: Replaced "I'm not sure, check this" with "I'm not sure, please double-check my response" in Trust Principle 3, Step 6, and COOKING_SYSTEM_PROMPT. Reason: "check this" had an ambiguous "this".
 - 2026-11-27: Removed structured recipe-card adaptation from Step 6; `<RecipeCard />` stays faithful to source recipes while ingredient substitutions are handled conversationally in chat (or via `webSearch`). Reason: avoids complex card-mutation UX when normal chat prompts cover swaps cleanly.
 - 2026-11-27: Added optional sub-recipe sections (`section` / `dishPart`, never `group`) for multi-part recipes to Step 6 (single-part recipes remain unchanged). Reason: flattening multi-part recipes from any website makes steps like "Mix all ingredients" misleading for beginners and renders repeated ingredients across parts without context.
 - 2026-11-27: Completed Step 5b (`gemini-embedding-2` 768-dim L2-normalized embeddings, Supabase `pgvector` `public.recipes` + HNSW `match_recipes` RPC, self-healing cached `getRecipeByIdFromDb`, resumable non-destructive `npm run db:seed` for 790 TheMealDB recipes, 6-query keyword vs. vector benchmark in `DECISIONS.md`, and `"Save to recipes"` persistence for web-imported recipe cards).
