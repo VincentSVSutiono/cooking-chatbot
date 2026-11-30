@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useId,
   useState,
   useRef,
   type SubmitEvent,
@@ -42,6 +43,7 @@ export default function ChatInputBar({
   selectedModel,
   onSelectModel,
 }: ChatInputBarProps) {
+  const inputId = useId();
   const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState<FileUIPart[]>([]);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
@@ -188,12 +190,12 @@ export default function ChatInputBar({
           </p>
         )}
 
-        <label htmlFor="chat-input" className="sr-only">
+        <label htmlFor={inputId} className="sr-only">
           Ask a cooking question
         </label>
         <textarea
           ref={textareaRef}
-          id="chat-input"
+          id={inputId}
           rows={1}
           autoComplete="off"
           autoCorrect="off"

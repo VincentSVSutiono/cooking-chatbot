@@ -58,12 +58,7 @@ Each step ends with a working app. Load the named skills before the relevant wor
 
 ### [x] Step 5b: Recipes in the database and vector search — Done (`gemini-embedding-2` 768-dim MRL embeddings in `config/ai.ts` & `lib/ai/embeddings.ts`, `public.recipes` + HNSW `match_recipes` RPC in `supabase/schema.sql`, lazy self-healing recipe repository in `lib/db/recipes.ts`, resumable `npm run db:seed` & `npm run db:compare` in `scripts/`, and `saveWebRecipeAction` + `<RecipeSaveButton />` on web-imported `<RecipeCard />`).
 
-### [ ] Step 6: Multi-part sections, safety table, cook-along
-- **Build:** optional sub-recipe `section` headings (e.g. sauce, topping, dough) for any multi-part recipe across extraction, schema, `<RecipeCard />`, and cook-along (leaving normal single-part recipes unchanged); a fixed safety table in code holds values taken from an official food-safety source (cited in DECISIONS.md); conversational substitution guidance in chat separates source recipe facts from suggested swaps; cook-along mode shows one step at a time with step-focused chat support.
-- **Skills:** `ai-sdk`, `test-driven-development`, `frontend-ui-engineering`.
-- **Read first:** AI SDK: structured output (revisit). An official food-safety source for the safety table. Next.js: client-side state.
-- **Done when:** multi-part recipes from any site display their ingredient and instruction sections clearly on `<RecipeCard />` and in cook-along while normal single-part recipes stay unchanged. Any temperature in an answer comes from the table. A poultry recipe with no doneness check is flagged by a code check. Cook-along walks through every step and survives a page refresh. In testing, the bot says "I'm not sure, please double-check my response" on at least one risky question.
-- **You can explain:** why safety facts live in code. Why multi-part sections live in the structured schema instead of flat strings. Where cook-along state lives and why.
+### [x] Step 6: Multi-part sections, safety table, cook-along — Done (optional `section` across `schema.ts`/`url-import.ts`/`structure.ts`/`<RecipeCard />`, USDA FSIS table & 5-category `applyRecipeSafetyChecks` in `lib/recipes/safety.ts`, conversational swaps & uncertainty rules in `config/ai.ts`, and `RecipeCookAlongView`/`Dialog`/`Banner` + per-turn `cookAlongContext` in `ChatInterface.tsx` & `app/api/chat/route.ts`).
 
 ### [ ] Step 7: Polish and deploy
 - **Build:** friendly handling of rate limits (429) and errors, minimal CI (lint, type-check, tests, build), personal-only access (Vercel Authentication or an in-app login, decided here), deploy from `main` on Vercel, a once-daily keep-alive cron that runs a small database query, a `LICENSE` file (MIT for code, with TheMealDB data attribution), and a portfolio-ready `README`.
@@ -74,6 +69,8 @@ Each step ends with a working app. Load the named skills before the relevant wor
 
 ## 7. Changes log
 
+- 2026-11-30: Completed Step 6 (optional multi-part recipe sections, USDA FSIS food-safety table + deterministic protein checks + prompt grounding, and single-step Cook-Along mode with separate Ingredients/Notes dialogs, `View card`, `Scroll to bottom`, and per-turn `cookAlongContext`).
+- 2026-11-30: Simplified Step 6 Cook-Along to React state in `ChatInterface` without `localStorage` refresh persistence. Reason: avoids unnecessary client-storage sync complexity while chat history still persists in Supabase.
 - 2026-11-29: Replaced "I'm not sure, check this" with "I'm not sure, please double-check my response" in Trust Principle 3, Step 6, and COOKING_SYSTEM_PROMPT. Reason: "check this" had an ambiguous "this".
 - 2026-11-27: Removed structured recipe-card adaptation from Step 6; `<RecipeCard />` stays faithful to source recipes while ingredient substitutions are handled conversationally in chat (or via `webSearch`). Reason: avoids complex card-mutation UX when normal chat prompts cover swaps cleanly.
 - 2026-11-27: Added optional sub-recipe sections (`section` / `dishPart`, never `group`) for multi-part recipes to Step 6 (single-part recipes remain unchanged). Reason: flattening multi-part recipes from any website makes steps like "Mix all ingredients" misleading for beginners and renders repeated ingredients across parts without context.

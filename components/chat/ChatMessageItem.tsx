@@ -10,6 +10,7 @@ import RecipeAttribution, {
   getMatchedRecipesFromMessage,
 } from "@/components/recipes/RecipeAttribution";
 import type { NormalizedMealDbRecipe } from "@/lib/recipes/mealdb";
+import type { StructuredRecipe } from "@/lib/recipes/schema";
 import type { SearchWebPageSource } from "@/lib/ai/tavily";
 import type { ChatMessage, RecipeCardToolPart } from "@/lib/ai/tools";
 
@@ -137,7 +138,15 @@ function FileAttachmentView({ part }: { part: FileUIPart }) {
   );
 }
 
-function RecipeCardToolView({ part }: { part: RecipeCardToolPart }) {
+function RecipeCardToolView({
+  part,
+  activeCookAlongRecipeId,
+  onStartCookAlong,
+}: {
+  part: RecipeCardToolPart;
+  activeCookAlongRecipeId: string | null;
+  onStartCookAlong: (recipe: StructuredRecipe) => void;
+}) {
   const output = part.state === "output-available" ? part.output : undefined;
   const canSaveToRecipes = part.type === "tool-importUrlRecipe";
 
@@ -148,6 +157,8 @@ function RecipeCardToolView({ part }: { part: RecipeCardToolPart }) {
         <RecipeCard
           recipe={output.recipe}
           canSaveToRecipes={canSaveToRecipes}
+          onStartCookAlong={onStartCookAlong}
+          isCookAlongActive={activeCookAlongRecipeId === output.recipe.id}
         />
       )}
       {output && output.status !== "success" && (
@@ -161,8 +172,10 @@ interface ChatMessageItemProps {
   message: ChatMessage;
   isAwaitingText: boolean;
   isBusy: boolean;
+  activeCookAlongRecipeId: string | null;
   onSelectRecipe: (recipe: NormalizedMealDbRecipe) => void;
   onImportUrl: (url: string) => void;
+  onStartCookAlong: (recipe: StructuredRecipe) => void;
 }
 
 /**
@@ -173,8 +186,10 @@ export default function ChatMessageItem({
   message,
   isAwaitingText,
   isBusy,
+  activeCookAlongRecipeId,
   onSelectRecipe,
   onImportUrl,
+  onStartCookAlong,
 }: ChatMessageItemProps) {
   const isUser = message.role === "user";
   const matchedRecipes = !isUser ? getMatchedRecipesFromMessage(message) : [];
@@ -238,7 +253,14 @@ export default function ChatMessageItem({
 
             case "tool-getRecipe":
             case "tool-importUrlRecipe":
-              return <RecipeCardToolView key={partKey} part={part} />;
+              return (
+                <RecipeCardToolView
+                  key={partKey}
+                  part={part}
+                  activeCookAlongRecipeId={activeCookAlongRecipeId}
+                  onStartCookAlong={onStartCookAlong}
+                />
+              );
 
             case "tool-webSearch":
               return <ToolStatusPill key={partKey} part={part} />;

@@ -11,19 +11,30 @@ import {
 import { useRouter } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
 import type { FileUIPart } from "ai";
-import { AlertCircle, Loader2 } from "lucide-react";
 import ChatHeader from "./ChatHeader";
 import ChatInputBar from "./ChatInputBar";
-import ChatMessageItem from "./ChatMessageItem";
+import ChatMessageList from "./ChatMessageList";
 import { useSidebar } from "./ChatShell";
-import ChatWelcomeScreen from "./ChatWelcomeScreen";
+import RecipeCookAlongBanner from "@/components/recipes/RecipeCookAlongBanner";
+import RecipeCookAlongView from "@/components/recipes/RecipeCookAlongView";
 import { DEFAULT_MODEL_ID, type ModelId } from "@/config/models";
+import {
+  buildCookAlongRequestContext,
+  clampCookAlongStepIndex,
+} from "@/lib/recipes/cook-along";
 import type { NormalizedMealDbRecipe } from "@/lib/recipes/mealdb";
+import type { StructuredRecipe } from "@/lib/recipes/schema";
 import type { ChatMessage } from "@/lib/ai/tools";
 
 interface ChatInterfaceProps {
   initialChatId?: string;
   initialMessages?: ChatMessage[];
+}
+
+interface CookAlongState {
+  recipe: StructuredRecipe;
+  stepIndex: number;
+  isMinimized: boolean;
 }
 
 function createChatId(): string {
@@ -50,7 +61,7 @@ export default function ChatInterface({
   const { registerNewChatHandler, refreshChats } = useSidebar();
   const [selectedModel, setSelectedModel] = useState<ModelId>(DEFAULT_MODEL_ID);
   const activeChatIdRef = useRef<string | null>(initialChatId ?? null);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
 
   const {
     messages,
@@ -71,6 +82,8 @@ export default function ChatInterface({
     },
   });
 
+  const cookAlong = useCookAlong(mainRef);
+
   const { chatSessionKey, resetChatState } = useChatReset({
     initialChatId,
     activeChatIdRef,
@@ -78,6 +91,7 @@ export default function ChatInterface({
     stop,
     clearError,
     setMessages,
+    onResetCookAlong: cookAlong.close,
   });
 
   const isBusy = status === "submitted" || status === "streaming";
@@ -86,11 +100,14 @@ export default function ChatInterface({
     messages.length > 0 &&
     messages[messages.length - 1].role === "user";
 
-  useEffect(() => {
-    if (messages.length > 0) {
-      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-    }
-  }, [messages, status]);
+  function buildRequestBody(chatId: string) {
+    const cookAlongContext = cookAlong.getRequestContext();
+    return {
+      model: selectedModel,
+      chatId,
+      ...(cookAlongContext ? { cookAlongContext } : {}),
+    };
+  }
 
   function handleSendMessage({
     text,
@@ -111,7 +128,7 @@ export default function ChatInterface({
       window.history.replaceState(null, "", `/chat/${resolvedChatId}`);
     }
 
-    const requestBody = { model: selectedModel, chatId: resolvedChatId };
+    const requestBody = buildRequestBody(resolvedChatId);
     if (text) {
       sendMessage({ text, files }, { body: requestBody });
     } else if (files && files.length > 0) {
@@ -122,7 +139,7 @@ export default function ChatInterface({
   function handleRetry() {
     const resolvedChatId = activeChatIdRef.current ?? createChatId();
     activeChatIdRef.current = resolvedChatId;
-    regenerate({ body: { model: selectedModel, chatId: resolvedChatId } });
+    regenerate({ body: buildRequestBody(resolvedChatId) });
   }
 
   function handleSelectRecipe(recipe: NormalizedMealDbRecipe) {
@@ -152,75 +169,136 @@ export default function ChatInterface({
         }
       />
 
-      <main className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 md:px-8 pt-3 sm:pt-6 pb-4 sm:pb-6 max-sm:[scrollbar-width:none] max-sm:[&::-webkit-scrollbar]:hidden sm:[scrollbar-gutter:stable_both-edges]">
-        <div className="mx-auto flex w-full max-w-[704px] flex-col gap-4 sm:gap-6 pb-2 sm:pb-4">
-          {messages.length === 0 ? (
-            <ChatWelcomeScreen
-              key={chatSessionKey}
-              shuffleOnMount={chatSessionKey > 0}
-              onSelectPrompt={(promptText) =>
-                handleSendMessage({ text: promptText })
-              }
-              disabled={isBusy}
-            />
-          ) : (
-            <div
-              role="log"
-              aria-live="polite"
-              aria-label="Chat conversation"
-              className="flex flex-col gap-6"
-            >
-              {messages.map((message, messageIndex) => (
-                <ChatMessageItem
-                  key={message.id}
-                  message={message}
-                  isAwaitingText={isMessageAwaitingText(
-                    message,
-                    messageIndex === messages.length - 1,
-                    isBusy,
-                  )}
-                  isBusy={isBusy}
-                  onSelectRecipe={handleSelectRecipe}
-                  onImportUrl={handleImportUrl}
-                />
-              ))}
+      {cookAlong.isOpen && cookAlong.activeRecipe && (
+        <RecipeCookAlongView
+          recipe={cookAlong.activeRecipe}
+          stepIndex={cookAlong.stepIndex}
+          onStepChange={cookAlong.changeStep}
+          onMinimize={cookAlong.minimize}
+          onClose={cookAlong.close}
+        />
+      )}
 
-              {isAwaitingAssistantStart && (
-                <article className="flex flex-col w-full min-w-0 items-start">
-                  <span className="mb-1 text-xs font-medium text-text-muted">
-                    Cooking Companion
-                  </span>
-                  <div
-                    className="flex items-center gap-2 py-1 text-sm text-text-muted"
-                    aria-label="Cooking companion is thinking"
-                  >
-                    <Loader2
-                      className="h-4 w-4 animate-spin text-accent-strong"
-                      aria-hidden="true"
-                    />
-                    <span>Writing your response&hellip;</span>
-                  </div>
-                </article>
-              )}
-            </div>
-          )}
+      {cookAlong.isMinimized && cookAlong.activeRecipe && (
+        <RecipeCookAlongBanner
+          title={cookAlong.activeRecipe.title}
+          stepNumber={cookAlong.stepIndex + 1}
+          totalSteps={cookAlong.activeRecipe.steps.length}
+          onViewCard={cookAlong.viewCard}
+          onReturn={cookAlong.resume}
+          onClose={cookAlong.close}
+        />
+      )}
 
-          {error && <ChatErrorBanner error={error} onRetry={handleRetry} />}
-
-          <div ref={messagesEndRef} />
-        </div>
-      </main>
-
-      <ChatInputBar
-        key={chatSessionKey}
-        onSendMessage={handleSendMessage}
-        onStop={stop}
+      <ChatMessageList
+        mainRef={mainRef}
+        isHidden={cookAlong.isOpen}
+        messages={messages}
         isBusy={isBusy}
-        selectedModel={selectedModel}
-        onSelectModel={setSelectedModel}
+        isAwaitingAssistantStart={isAwaitingAssistantStart}
+        error={error}
+        chatSessionKey={chatSessionKey}
+        activeCookAlongRecipeId={cookAlong.activeRecipe?.id ?? null}
+        onSelectPrompt={(promptText) =>
+          handleSendMessage({ text: promptText })
+        }
+        onSelectRecipe={handleSelectRecipe}
+        onImportUrl={handleImportUrl}
+        onStartCookAlong={cookAlong.start}
+        onRetry={handleRetry}
       />
+
+      <div hidden={cookAlong.isOpen} className="shrink-0">
+        <ChatInputBar
+          key={chatSessionKey}
+          onSendMessage={handleSendMessage}
+          onStop={stop}
+          isBusy={isBusy}
+          selectedModel={selectedModel}
+          onSelectModel={setSelectedModel}
+        />
+      </div>
     </div>
   );
+}
+
+function useCookAlong(mainRef: RefObject<HTMLElement | null>) {
+  const [state, setState] = useState<CookAlongState | null>(null);
+
+  const activeRecipe = state?.recipe ?? null;
+  const stepIndex = state
+    ? clampCookAlongStepIndex(state.stepIndex, state.recipe.steps.length)
+    : 0;
+  const isOpen = Boolean(state && !state.isMinimized);
+  const isMinimized = Boolean(state && state.isMinimized);
+
+  const start = useCallback((recipe: StructuredRecipe) => {
+    setState((prev) => ({
+      recipe,
+      stepIndex:
+        prev?.recipe.id === recipe.id
+          ? clampCookAlongStepIndex(prev.stepIndex, recipe.steps.length)
+          : 0,
+      isMinimized: false,
+    }));
+  }, []);
+
+  const changeStep = useCallback((nextIndex: number) => {
+    setState((prev) =>
+      prev
+        ? {
+            ...prev,
+            stepIndex: clampCookAlongStepIndex(
+              nextIndex,
+              prev.recipe.steps.length,
+            ),
+          }
+        : null,
+    );
+  }, []);
+
+  const minimize = useCallback(() => {
+    setState((prev) => (prev ? { ...prev, isMinimized: true } : null));
+  }, []);
+
+  const resume = useCallback(() => {
+    setState((prev) => (prev ? { ...prev, isMinimized: false } : null));
+  }, []);
+
+  const close = useCallback(() => {
+    setState(null);
+  }, []);
+
+  const viewCard = useCallback(() => {
+    if (!activeRecipe || !mainRef.current) {
+      return;
+    }
+    const matches = mainRef.current.querySelectorAll<HTMLElement>(
+      `[data-recipe-id="${CSS.escape(activeRecipe.id)}"]`,
+    );
+    const latestCard = matches[matches.length - 1];
+    latestCard?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [activeRecipe, mainRef]);
+
+  const getRequestContext = useCallback(() => {
+    return activeRecipe
+      ? buildCookAlongRequestContext(activeRecipe, stepIndex)
+      : null;
+  }, [activeRecipe, stepIndex]);
+
+  return {
+    activeRecipe,
+    stepIndex,
+    isOpen,
+    isMinimized,
+    start,
+    changeStep,
+    minimize,
+    resume,
+    close,
+    viewCard,
+    getRequestContext,
+  };
 }
 
 interface UseChatResetOptions {
@@ -230,6 +308,7 @@ interface UseChatResetOptions {
   stop: () => void;
   clearError: () => void;
   setMessages: (messages: ChatMessage[]) => void;
+  onResetCookAlong: () => void;
 }
 
 function useChatReset({
@@ -239,6 +318,7 @@ function useChatReset({
   stop,
   clearError,
   setMessages,
+  onResetCookAlong,
 }: UseChatResetOptions) {
   const [chatSessionKey, setChatSessionKey] = useState(0);
 
@@ -246,9 +326,10 @@ function useChatReset({
     stop();
     clearError();
     setMessages([]);
+    onResetCookAlong();
     activeChatIdRef.current = null;
     setChatSessionKey((prev) => prev + 1);
-  }, [stop, clearError, setMessages, activeChatIdRef]);
+  }, [stop, clearError, setMessages, onResetCookAlong, activeChatIdRef]);
 
   const resetChatStateRef = useRef(resetChatState);
 
@@ -277,77 +358,4 @@ function useChatReset({
   }, [initialChatId, registerNewChatHandler, resetChatState]);
 
   return { chatSessionKey, resetChatState };
-}
-
-function isMessageAwaitingText(
-  message: ChatMessage,
-  isLastMessage: boolean,
-  isBusy: boolean,
-): boolean {
-  if (!isLastMessage || !isBusy || message.role === "user") {
-    return false;
-  }
-
-  const hasTextPart = message.parts.some(
-    (p) => p.type === "text" && p.text.trim().length > 0,
-  );
-  const hasActiveTool = message.parts.some(
-    (p) =>
-      p.type.startsWith("tool-") &&
-      "state" in p &&
-      (p.state === "input-streaming" || p.state === "input-available"),
-  );
-
-  return !hasTextPart && !hasActiveTool;
-}
-
-interface ChatErrorBannerProps {
-  error: Error;
-  onRetry: () => void;
-}
-
-function ChatErrorBanner({ error, onRetry }: ChatErrorBannerProps) {
-  const isQuotaError = error.message?.includes("QUOTA_EXCEEDED") ?? false;
-  const isOverloadedError =
-    error.message?.includes("MODEL_OVERLOADED") ?? false;
-
-  const title = isQuotaError
-    ? "Model rate limit or quota reached"
-    : isOverloadedError
-      ? "Model is temporarily busy"
-      : "Something went wrong in the kitchen";
-
-  const description = isQuotaError
-    ? "This model has reached its rate limit or daily quota. Please switch to another model using the selector in the input bar below, then click Try again."
-    : isOverloadedError
-      ? "This model is currently experiencing high demand. Please switch to another model using the selector in the input bar below, or click Try again in a moment."
-      : "We couldn't reach the cooking assistant right now. Please check your connection or switch models and try again.";
-
-  return (
-    <div
-      role="alert"
-      className="flex flex-col gap-3 rounded-xl border border-warning bg-surface p-4 text-text sm:flex-row sm:items-center sm:justify-between"
-    >
-      <div className="flex items-start gap-3">
-        <AlertCircle
-          className="mt-0.5 h-5 w-5 shrink-0 text-warning"
-          aria-hidden="true"
-        />
-        <div className="space-y-1">
-          <p className="font-medium text-warning">{title}</p>
-          <p className="text-sm leading-relaxed text-text-muted">
-            {description}
-          </p>
-        </div>
-      </div>
-
-      <button
-        type="button"
-        onClick={onRetry}
-        className="inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-warning px-4 py-2 text-sm font-medium text-warning transition-colors hover:bg-user-message focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warning disabled:cursor-not-allowed"
-      >
-        Try again
-      </button>
-    </div>
-  );
 }

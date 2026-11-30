@@ -12,6 +12,10 @@ import { createCookingTools, type ChatMessage } from "@/lib/ai/tools";
 import { parseValidChatId } from "@/lib/db/chats";
 import { startSaveChat } from "@/lib/db/save-chat";
 import { validateMessageAttachments } from "@/lib/files/attachments";
+import {
+  CookAlongRequestContextSchema,
+  formatCookAlongPromptContext,
+} from "@/lib/recipes/cook-along";
 
 const QUOTA_ERROR_MESSAGE =
   "QUOTA_EXCEEDED: This model has reached its rate limit or daily quota. Please switch to another model using the selector below, then click Try again.";
@@ -62,6 +66,12 @@ export async function POST(req: Request) {
     const messages: ChatMessage[] = body?.messages;
     const requestedModel: string | undefined = body?.model;
     const chatId = parseValidChatId(body?.chatId ?? body?.id);
+    const parsedCookAlong = CookAlongRequestContextSchema.safeParse(
+      body?.cookAlongContext,
+    );
+    const instructions = parsedCookAlong.success
+      ? `${COOKING_SYSTEM_PROMPT}\n\n${formatCookAlongPromptContext(parsedCookAlong.data)}`
+      : COOKING_SYSTEM_PROMPT;
 
     if (!Array.isArray(messages) || messages.length === 0) {
       return Response.json(
@@ -85,7 +95,7 @@ export async function POST(req: Request) {
 
     const result = streamText({
       model: getChatModel(requestedModel),
-      instructions: COOKING_SYSTEM_PROMPT,
+      instructions,
       messages: modelMessages,
       stopWhen: isStepCount(3),
       tools: createCookingTools(requestedModel),

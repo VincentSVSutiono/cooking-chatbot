@@ -34,13 +34,15 @@ Keep files grouped by **domain/feature**, not by generic technical bucket (avoid
   - `url-import.ts` — SSRF URL guard (`assertSafeRecipeUrl`), safe direct HTML fetch (`fetchSafeUrlHtml`), fetch error helpers (`isTransientFetchFailure`, `formatFetchErrorMessage`), and JSON-LD/notes/page-text extraction (`extractUrlRecipe`, `ExtractedUrlRecipe`).
   - `structure.ts` — LLM `Output.object` structuring pipelines (`structureMealDbRecipe`, `structureUrlRecipe`) and tool output unions (`GetRecipeOutput`, `ImportUrlRecipeOutput`).
   - `format-text.ts` — pure text/note-reference parsing helpers for UI rendering.
+  - `safety.ts` — fixed USDA FSIS temperature table, handling rules, 5-category protein safety check (`applyRecipeSafetyChecks`), and prompt formatter (`formatSafetyTableForPrompt`).
+  - `cook-along.ts` — step index clamping (`clampCookAlongStepIndex`), bounded `CookAlongRequestContextSchema`, and per-turn prompt context formatter (`formatCookAlongPromptContext`).
 - `lib/files/`
   - `attachments.ts` — single owner of attachment constants (`MAX_IMAGE_FILES`, `MAX_DATA_URL_LENGTH`, allowed MIME types) plus browser resize & server validation helpers. Don't split tiny constant files away from the module that owns them.
 - **Tests:** co-located in `__tests__/` inside each domain folder (`lib/ai/__tests__/`, `lib/recipes/__tests__/`), named `<module>.test.ts` matching the file under test.
 
 ### `components/` — React UI grouped by what it renders
-- `components/chat/` — conversation shell & chat primitives (`ChatShell`, `ChatSidebarServer`, `ChatSidebar`, `ChatInterface`, `ChatHeader`, `ChatWelcomeScreen`, `ChatInputBar`, `ChatMessageItem`, `ToolStatusPill`).
-- `components/recipes/` — **all** `Recipe*` components (`RecipeCard`, `RecipeSaveButton`, `RecipeMatchList`, `RecipeAttribution`, `RecipeImageModal`, `RecipeStepsCollapsible`, `RecipeNotesCollapsible`, `RecipeExpandButton`, `RecipeFormattedText`). Group by what the component displays, not where it was first imported.
+- `components/chat/` — conversation shell & chat primitives (`ChatShell`, `ChatSidebarServer`, `ChatSidebar`, `ChatInterface`, `ChatHeader`, `ChatWelcomeScreen`, `ChatInputBar`, `ChatMessageList`, `ChatMessageItem`, `ChatErrorBanner`, `ToolStatusPill`).
+- `components/recipes/` — **all** `Recipe*` components (`RecipeCard`, `RecipeSafetyBanner`, `RecipeSaveButton`, `RecipeMatchList`, `RecipeAttribution`, `RecipeImageModal`, `RecipeStepsCollapsible`, `RecipeNotesCollapsible`, `RecipeExpandButton`, `RecipeFormattedText`, `RecipeCookAlongView`, `RecipeCookAlongDialog`, `RecipeCookAlongBanner`). Group by what the component displays, not where it was first imported.
 
 ### `scripts/` — CLI database & benchmark scripts
 - `register-node.mjs` — Node 22 `registerHooks` loader stubbing `"server-only"` and resolving `@/*` aliases for CLI scripts.
@@ -104,5 +106,5 @@ Key rules from `refactor/clean-architecture` to preserve in every future step:
 
 - **Step 5a (Supabase & saved chats):** `lib/db/` for Supabase clients, chat/message queries, and DB types; `app/chat/[id]/` for dynamic chat route + `loading.tsx` / `error.tsx`; `components/chat/` for chat history sidebar components.
 - **Step 5b (Recipes DB & pgvector):** `lib/db/recipes.ts` for recipe storage & vector search queries; `lib/ai/embeddings.ts` for embedding generation; `scripts/` for the TheMealDB seed/import script.
-- **Step 6 (Adaptation, safety table, cook-along):** `lib/recipes/safety.ts` (+ `__tests__/safety.test.ts`) for the fixed safety table & poultry check; `components/recipes/` for cook-along UI.
+- **Step 6 (Multi-part sections, safety table, cook-along):** Done (`lib/recipes/safety.ts`, `lib/recipes/cook-along.ts`, and `components/recipes/RecipeCookAlong*`).
 - **Step 7 (Polish & deploy):** `app/api/cron/` for the daily keep-alive route; `.github/workflows/` for minimal CI.

@@ -1,7 +1,7 @@
 import {
+  ChefHat,
   Clock,
   ExternalLink,
-  ShieldAlert,
   Utensils,
   Video,
   AlertTriangle,
@@ -13,11 +13,14 @@ import RecipeStepsCollapsible from "./RecipeStepsCollapsible";
 import RecipeNotesCollapsible from "./RecipeNotesCollapsible";
 import RecipeImageModal from "./RecipeImageModal";
 import RecipeSaveButton from "./RecipeSaveButton";
+import RecipeSafetyBanner from "./RecipeSafetyBanner";
 import { FormattedRecipeIngredient } from "./RecipeFormattedText";
 
 interface RecipeCardProps {
   recipe: StructuredRecipe;
   canSaveToRecipes?: boolean;
+  onStartCookAlong?: (recipe: StructuredRecipe) => void;
+  isCookAlongActive?: boolean;
 }
 
 function CardBlockHeader({
@@ -42,15 +45,10 @@ function CardBlockHeader({
 export default function RecipeCard({
   recipe,
   canSaveToRecipes = false,
+  onStartCookAlong,
+  isCookAlongActive = false,
 }: RecipeCardProps) {
   const { title, ingredients, steps, notes, times, safetyNote, source } = recipe;
-
-  const safetyLines = safetyNote
-    ? safetyNote
-        .split(/\n+/)
-        .map((line) => line.trim())
-        .filter(Boolean)
-    : [];
 
   const timingEntries = [
     { label: "Prep", value: times.prep },
@@ -62,8 +60,9 @@ export default function RecipeCard({
 
   return (
     <article
+      data-recipe-id={recipe.id}
       aria-label={`Recipe card for ${title}`}
-      className="my-3 flex w-full flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-xs"
+      className="my-3 flex w-full scroll-mt-3 flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-xs"
     >
       {/* Recipe Header & Hero Section: Cohesive side-by-side media layout */}
       <div className="flex items-start gap-3.5 sm:gap-5 border-b border-border p-4 sm:p-5">
@@ -119,34 +118,24 @@ export default function RecipeCard({
               ))}
             </div>
           )}
+
+          {onStartCookAlong && (
+            <button
+              type="button"
+              onClick={() => onStartCookAlong(recipe)}
+              className="mt-1 inline-flex min-h-11 max-w-full cursor-pointer items-center justify-center gap-1.5 self-start rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-text transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-strong sm:text-sm"
+            >
+              <ChefHat className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                {isCookAlongActive ? "Resume cook along" : "Start cook along"}
+              </span>
+            </button>
+          )}
         </div>
       </div>
 
       {/* Food Safety / Kitchen Caution Banner (if explicitly stated in recipe) */}
-      {safetyLines.length > 0 && (
-        <div
-          role="note"
-          aria-label="Food safety note"
-          className="flex items-start gap-2.5 border-b border-border bg-warning/10 px-4 py-3 text-sm text-text"
-        >
-          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-          {safetyLines.length === 1 ? (
-            <div>
-              <strong className="font-semibold text-warning">Safety note: </strong>
-              <span className="leading-relaxed">{safetyLines[0]}</span>
-            </div>
-          ) : (
-            <div className="space-y-1">
-              <strong className="block font-semibold text-warning">Safety notes:</strong>
-              <ul className="list-disc space-y-1 pl-4 leading-relaxed">
-                {safetyLines.map((line, index) => (
-                  <li key={index}>{line}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-      )}
+      <RecipeSafetyBanner safetyNote={safetyNote} variant="flush" />
 
       {/* Main Content Area: Ingredients & Steps */}
       <div className="flex flex-col gap-6 p-4 sm:p-5">
