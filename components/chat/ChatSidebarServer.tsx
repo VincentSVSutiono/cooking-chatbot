@@ -1,3 +1,4 @@
+import { connection } from "next/server";
 import { listChats, type ChatSummary } from "@/lib/db/chats";
 import ChatSidebar from "./ChatSidebar";
 
@@ -6,6 +7,8 @@ import ChatSidebar from "./ChatSidebar";
  * `<Suspense>` boundary so `cacheComponents` can render the shell immediately.
  */
 export default async function ChatSidebarServer() {
+  await connection();
+
   let chats: ChatSummary[] = [];
 
   try {

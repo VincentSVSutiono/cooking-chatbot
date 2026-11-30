@@ -2,8 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   allowedDevOrigins: ["192.168.18.*"],
-  /* config options here */
   devIndicators: false,
+  agentRules: false,
   images: {
     remotePatterns: [
       {
@@ -12,9 +12,6 @@ const nextConfig: NextConfig = {
         pathname: "/images/**",
       },
     ],
-  },
-  experimental: {
-    agentFeedback: true,
   },
   cacheComponents: true,
   partialPrefetching: true,

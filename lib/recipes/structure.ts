@@ -2,6 +2,7 @@ import "server-only";
 import { generateText, Output } from "ai";
 import { z } from "zod";
 import { getChatModel } from "@/config/ai";
+import { classifyChatError } from "@/lib/ai/errors";
 import { THEMEALDB_CREDIT_TEXT, type NormalizedMealDbRecipe } from "./mealdb";
 import type { ExtractedUrlRecipe } from "./url-import";
 import { applyRecipeSafetyChecks } from "./safety";
@@ -156,14 +157,14 @@ ${normalizedRecipe.instructions}`;
     };
   } catch (error) {
     console.error("Failed to structure MealDB recipe:", error);
+    const classified = classifyChatError(error);
     return {
       status: "validation-error",
       id: normalizedRecipe.id,
       title: normalizedRecipe.title,
       message:
-        error instanceof Error
-          ? error.message
-          : "Failed to generate structured recipe output.",
+        classified.toolMessage ??
+        "Could not format the recipe instructions right now. Please try again or switch models.",
     };
   }
 }
@@ -307,14 +308,14 @@ ${extractedRecipe.textSnippet}`;
     };
   } catch (error) {
     console.error("Failed to structure URL recipe:", error);
+    const classified = classifyChatError(error);
     return {
       status: "validation-error",
       url: extractedRecipe.sourceUrl,
       title: extractedRecipe.title,
       message:
-        error instanceof Error
-          ? error.message
-          : "Failed to structure imported URL recipe.",
+        classified.toolMessage ??
+        "Could not format the imported recipe right now. Please try again or switch models.",
     };
   }
 }

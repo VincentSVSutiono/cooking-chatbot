@@ -1,4 +1,4 @@
--- Step 5a: Chats and Messages schema for Beginner Cooking Companion
+-- Chats and Messages schema for Beginner Cooking Companion
 -- Run in the Supabase SQL Editor.
 
 create table if not exists public.chats (
@@ -29,7 +29,7 @@ create index if not exists messages_chat_id_created_at_idx
 alter table public.chats enable row level security;
 alter table public.messages enable row level security;
 
--- Step 5b: Recipes table and pgvector semantic search
+-- Recipes table and pgvector semantic search
 -- Run in the Supabase SQL Editor.
 
 create extension if not exists vector;

@@ -41,7 +41,12 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# agent
+# agent & local planning docs
 .agents
 .gemini
 /skills
+/docs
+skills-lock.json
+opencode.json
+AGENTS.md
+CLAUDE.md

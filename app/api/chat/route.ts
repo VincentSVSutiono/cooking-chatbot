@@ -8,6 +8,7 @@ import {
   isStepCount,
 } from "ai";
 import { getChatModel, COOKING_SYSTEM_PROMPT } from "@/config/ai";
+import { classifyChatError } from "@/lib/ai/errors";
 import { createCookingTools, type ChatMessage } from "@/lib/ai/tools";
 import { parseValidChatId } from "@/lib/db/chats";
 import { startSaveChat } from "@/lib/db/save-chat";
@@ -17,48 +18,7 @@ import {
   formatCookAlongPromptContext,
 } from "@/lib/recipes/cook-along";
 
-const QUOTA_ERROR_MESSAGE =
-  "QUOTA_EXCEEDED: This model has reached its rate limit or daily quota. Please switch to another model using the selector below, then click Try again.";
-const OVERLOADED_ERROR_MESSAGE =
-  "MODEL_OVERLOADED: This model is currently experiencing high demand. Please switch to another model using the selector below or click Try again in a moment.";
-
-function isQuotaError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error);
-  return (
-    message.includes("429") ||
-    message.includes("RESOURCE_EXHAUSTED") ||
-    message.toLowerCase().includes("quota") ||
-    message.toLowerCase().includes("rate limit")
-  );
-}
-
-function isHighDemandError(error: unknown): boolean {
-  const statusCode =
-    typeof error === "object" && error !== null && "statusCode" in error
-      ? (error as { statusCode?: unknown }).statusCode
-      : undefined;
-  const message = error instanceof Error ? error.message : String(error);
-  return (
-    statusCode === 503 ||
-    message.includes("503") ||
-    message.includes("UNAVAILABLE") ||
-    message.toLowerCase().includes("high demand") ||
-    message.toLowerCase().includes("overloaded")
-  );
-}
-
-function classifyChatError(error: unknown): {
-  status: 429 | 503 | 500;
-  clientMessage: string | null;
-} {
-  if (isQuotaError(error)) {
-    return { status: 429, clientMessage: QUOTA_ERROR_MESSAGE };
-  }
-  if (isHighDemandError(error)) {
-    return { status: 503, clientMessage: OVERLOADED_ERROR_MESSAGE };
-  }
-  return { status: 500, clientMessage: null };
-}
+export const maxDuration = 300;
 
 export async function POST(req: Request) {
   try {
