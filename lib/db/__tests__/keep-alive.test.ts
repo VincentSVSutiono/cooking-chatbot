@@ -6,22 +6,29 @@ vi.mock("server-only", () => ({}));
 import { isValidCronAuthHeader, pingDatabase } from "../keep-alive";
 
 function createFakeSupabase(result: {
+  data?: Array<{ id: string }> | null;
   count?: number | null;
   error?: { message: string } | null;
   throws?: Error;
-}): SupabaseClient {
-  const select = vi.fn(async () => {
+}) {
+  const limit = vi.fn(async () => {
     if (result.throws) {
       throw result.throws;
     }
     return {
+      data: result.data ?? [],
       count: result.count ?? null,
       error: result.error ?? null,
     };
   });
 
+  const select = vi.fn(() => ({ limit }));
   const from = vi.fn(() => ({ select }));
-  return { from } as unknown as SupabaseClient;
+
+  return {
+    client: { from } as unknown as SupabaseClient,
+    spies: { from, select, limit },
+  };
 }
 
 describe("lib/db/keep-alive", () => {
@@ -63,30 +70,49 @@ describe("lib/db/keep-alive", () => {
   });
 
   describe("pingDatabase", () => {
-    it("returns ok with recipeCount when Supabase query succeeds", async () => {
-      const supabase = createFakeSupabase({ count: 790, error: null });
+    it("runs a GET row read with exact count and limit(1) and returns ok with recipeCount", async () => {
+      const { client, spies } = createFakeSupabase({
+        data: [{ id: "mealdb-52772" }],
+        count: 790,
+        error: null,
+      });
 
-      const result = await pingDatabase({ supabase });
+      const result = await pingDatabase({ supabase: client });
 
       expect(result).toEqual({ ok: true, recipeCount: 790 });
+      expect(spies.from).toHaveBeenCalledWith("recipes");
+      expect(spies.select).toHaveBeenCalledWith("id", { count: "exact" });
+      expect(spies.limit).toHaveBeenCalledWith(1);
+    });
+
+    it("returns ok with recipeCount 0 when recipes table is empty", async () => {
+      const { client } = createFakeSupabase({
+        data: [],
+        count: 0,
+        error: null,
+      });
+
+      const result = await pingDatabase({ supabase: client });
+
+      expect(result).toEqual({ ok: true, recipeCount: 0 });
     });
 
     it("returns ok: false when Supabase returns a query error", async () => {
-      const supabase = createFakeSupabase({
+      const { client } = createFakeSupabase({
         error: { message: "connection refused" },
       });
 
-      const result = await pingDatabase({ supabase });
+      const result = await pingDatabase({ supabase: client });
 
       expect(result).toEqual({ ok: false, error: "connection refused" });
     });
 
     it("catches thrown exceptions without crashing", async () => {
-      const supabase = createFakeSupabase({
+      const { client } = createFakeSupabase({
         throws: new Error("network timeout"),
       });
 
-      const result = await pingDatabase({ supabase });
+      const result = await pingDatabase({ supabase: client });
 
       expect(result).toEqual({ ok: false, error: "network timeout" });
     });

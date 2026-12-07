@@ -31,8 +31,9 @@ export function isValidCronAuthHeader(
 }
 
 /**
- * Executes a lightweight read-only query against `public.recipes` so Supabase
- * registers real Postgres activity and does not auto-pause the free-tier project.
+ * Executes a lightweight read query (`GET` + `limit(1)` + exact count) against
+ * `public.recipes` so Supabase registers real Postgres row-read activity and
+ * does not auto-pause the free-tier project.
  */
 export async function pingDatabase(deps?: {
   supabase?: SupabaseClient;
@@ -41,7 +42,8 @@ export async function pingDatabase(deps?: {
     const supabase = deps?.supabase ?? getSupabaseAdminClient();
     const { count, error } = await supabase
       .from("recipes")
-      .select("id", { count: "exact", head: true });
+      .select("id", { count: "exact" })
+      .limit(1);
 
     if (error) {
       return { ok: false, error: error.message };
